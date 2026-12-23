@@ -1,0 +1,69 @@
+"""robot-eval-gate lock RULE | seeds-hash RESULTS |
+check RULE CANDIDATE [--baseline B] [--expect-sha256 H] [--json] [--markdown FILE] [--results-after-lock]
+Exit codes: 0 PASS, 1 FAIL, 2 INCONCLUSIVE, 3 INVALID, 4 rule lock missing or changed (nothing is evaluated)."""
+import argparse
+import json
+import os
+import sys
+
+from .gate import EXIT, evaluate
+from .io import load
+from .lock import load_ledger, lock, verify_lock
+from .stats import seeds_sha256
+
+
+def to_markdown(rep):
+    c = rep['candidate']
+    out = ['## robot-eval-gate: %s' % rep['verdict'], '', '| rule | valid | invalid | successes |', '|---|---|---|---|',
+           '| %s | %d | %d | %d |' % (rep.get('rule_id') or '-', c['valid'], c['invalid'], c['k']), '']
+    return '\n'.join(out + ['- ' + r.replace('\n', ' ') for r in rep['reasons']]) + '\n'
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog='robot-eval-gate', description=__doc__)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    p = sub.add_parser('lock', help='record the rule hash before the run')
+    p.add_argument('rule')
+    p = sub.add_parser('seeds-hash', help='print the value for the rule key seeds_sha256')
+    p.add_argument('results')
+    p = sub.add_parser('check', help='verify the lock, then judge the results')
+    p.add_argument('rule')
+    p.add_argument('candidate')
+    p.add_argument('--baseline')
+    p.add_argument('--expect-sha256', help='hash prefix pinned outside the PR (e.g. a repo variable)')
+    p.add_argument('--json', action='store_true')
+    p.add_argument('--markdown', help='append a summary to this file (for example $GITHUB_STEP_SUMMARY)')
+    p.add_argument('--results-after-lock', action='store_true',
+                   help='refuse if the candidate file is older than the lock (by file mtime)')
+    a = ap.parse_args(argv)
+    if a.cmd == 'lock':
+        e = lock(a.rule)
+        print('locked %s sha256 %s' % (a.rule, e['sha256'][:12]))
+        return 0
+    if a.cmd == 'seeds-hash':
+        print(seeds_sha256(t['seed'] for t in load(a.results)))
+        return 0
+    ok, msgs = verify_lock(a.rule, a.expect_sha256)
+    if not ok:
+        print('REFUSED: ' + '\n'.join(msgs), file=sys.stderr)
+        return EXIT['LOCK']
+    if a.results_after_lock and os.path.getmtime(a.candidate) <= load_ledger(a.rule)[-1]['locked_at']:
+        print('REFUSED: candidate results are older than the rule lock', file=sys.stderr)
+        return EXIT['LOCK']
+    with open(a.rule, encoding='utf-8') as f:
+        rule = json.load(f)
+    rep = evaluate(rule, load(a.candidate), load(a.baseline) if a.baseline else None)
+    if a.markdown:
+        with open(a.markdown, 'a', encoding='utf-8') as f:
+            f.write(to_markdown(rep))
+    if a.json:
+        print(json.dumps(rep, indent=1))
+    else:
+        print(rep['verdict'])
+        for r in rep['reasons']:
+            print('  ' + r)
+    return EXIT[rep['verdict']]
+
+
+if __name__ == '__main__':
+    sys.exit(main())

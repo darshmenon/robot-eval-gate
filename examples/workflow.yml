@@ -1,0 +1,20 @@
+# Example GitHub Action. The eval itself (your sim, your seeds) runs in an earlier step or job and
+# writes results.csv with seed,success[,status]. The baseline CSV is the base branch's result on the SAME seeds.
+name: robot-eval-gate
+on: [pull_request]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install robot_eval_gate        # or: pip install git+<your fork>
+      # ... run your seeded eval here, produce results.csv; fetch baseline.csv from the base branch artifact ...
+      - name: Gate
+        run: |
+          robot-eval-gate check eval/rule.json results.csv \
+            --baseline baseline.csv \
+            --expect-sha256 "${{ vars.EVAL_RULE_SHA256 }}"   # pinned outside the PR, so editing the rule in the PR is refused
+        # exit 0 PASS, 1 FAIL, 2 INCONCLUSIVE, 3 INVALID, 4 rule changed or unlocked.
+        # To let INCONCLUSIVE warn instead of block, wrap: ... || [ $? -eq 2 ]

@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robot_eval_gate"
+version = "0.1.0"
+description = "Gate a pull request on a hash-locked pass rule for per-seed robot eval results: Wilson lower bound, paired exact McNemar vs a baseline, INVALID and INCONCLUSIVE kept apart from FAIL"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+robot-eval-gate = "robot_eval_gate.cli:main"
+
+[tool.setuptools]
+packages = ["robot_eval_gate"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

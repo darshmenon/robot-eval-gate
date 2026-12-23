@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import sys
+from xml.sax.saxutils import escape, quoteattr
 
 from .gate import EXIT, evaluate
 from .io import load
@@ -17,6 +18,17 @@ def to_markdown(rep):
     out = ['## robot-eval-gate: %s' % rep['verdict'], '', '| rule | valid | invalid | successes |', '|---|---|---|---|',
            '| %s | %d | %d | %d |' % (rep.get('rule_id') or '-', c['valid'], c['invalid'], c['k']), '']
     return '\n'.join(out + ['- ' + r.replace('\n', ' ') for r in rep['reasons']]) + '\n'
+
+
+def to_junit(rep):
+    """One test case: FAIL -> failure, INVALID -> error, INCONCLUSIVE -> skipped."""
+    v = rep['verdict']
+    tag = {'FAIL': 'failure', 'INVALID': 'error', 'INCONCLUSIVE': 'skipped'}.get(v)
+    body = '<%s message=%s/>' % (tag, quoteattr(v)) if tag else ''
+    return ('<testsuite name="robot-eval-gate" tests="1" failures="%d" errors="%d" skipped="%d">'
+            '<testcase name=%s>%s<system-out>%s</system-out></testcase></testsuite>\n'
+            % (v == 'FAIL', v == 'INVALID', v == 'INCONCLUSIVE', quoteattr(rep.get('rule_id') or 'gate'), body,
+               escape('\n'.join(rep['reasons']))))
 
 
 def main(argv=None):
@@ -33,6 +45,7 @@ def main(argv=None):
     p.add_argument('--expect-sha256', help='hash prefix pinned outside the PR (e.g. a repo variable)')
     p.add_argument('--json', action='store_true')
     p.add_argument('--markdown', help='append a summary to this file (for example $GITHUB_STEP_SUMMARY)')
+    p.add_argument('--junit', help='write a JUnit XML report to this file')
     p.add_argument('--results-after-lock', action='store_true',
                    help='refuse if the candidate file is older than the lock (by file mtime)')
     a = ap.parse_args(argv)
@@ -56,6 +69,9 @@ def main(argv=None):
     if a.markdown:
         with open(a.markdown, 'a', encoding='utf-8') as f:
             f.write(to_markdown(rep))
+    if a.junit:
+        with open(a.junit, 'w', encoding='utf-8') as f:
+            f.write(to_junit(rep))
     if a.json:
         print(json.dumps(rep, indent=1))
     else:

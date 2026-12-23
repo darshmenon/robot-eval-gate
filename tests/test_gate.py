@@ -205,3 +205,13 @@ def test_cli_markdown_and_results_after_lock(tmp_path):
     os.utime(res, (4e9, 4e9))
     assert main(['check', rule, res, '--results-after-lock', '--markdown', str(md)]) == 0
     assert md.read_text().startswith('## robot-eval-gate: PASS')
+
+
+def test_cli_junit(tmp_path):
+    import xml.etree.ElementTree as ET
+    rule, res = _cli_setup(tmp_path, [0] * 50)
+    main(['lock', rule])
+    out = tmp_path / 'j.xml'
+    assert main(['check', rule, res, '--junit', str(out)]) == 1
+    root = ET.parse(out).getroot()
+    assert root.get('failures') == '1' and root.find('testcase/failure') is not None

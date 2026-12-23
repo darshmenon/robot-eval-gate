@@ -13,7 +13,7 @@ What it does:
 ## Use
 
     robot-eval-gate lock eval/rule.json        # before the run; writes eval/rule.json.ledger.json
-    robot-eval-gate check eval/rule.json results.csv --baseline baseline.csv [--expect-sha256 PREFIX] [--json] [--markdown FILE] [--results-after-lock]
+    robot-eval-gate check eval/rule.json results.csv --baseline baseline.csv [--expect-sha256 PREFIX] [--json] [--markdown FILE] [--junit FILE] [--results-after-lock]
 
 `examples/rule.json` shows the rule keys (documented in `robot_eval_gate/gate.py`). `examples/workflow.yml` is a GitHub Action sketch. Pin the expected hash in a repository variable (`--expect-sha256`): a ledger that lives in the same PR can be edited together with the rule, an external pin cannot.
 

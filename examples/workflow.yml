@@ -9,7 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - run: pip install robot_eval_gate        # or: pip install git+<your fork>
+      - run: pip install git+https://github.com/darshmenon/robot-eval-gate
       # ... run your seeded eval here, produce results.csv; fetch baseline.csv from the base branch artifact ...
       - name: Gate
         run: |

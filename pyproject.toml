@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "robot_eval_gate"
 version = "0.1.0"
 description = "Gate a pull request on a hash-locked pass rule for per-seed robot eval results: Wilson lower bound, paired exact McNemar vs a baseline, INVALID and INCONCLUSIVE kept apart from FAIL"
-readme = "README.md"
+dynamic = ["readme"]
 license = { text = "Apache-2.0" }
 requires-python = ">=3.9"
 dependencies = []

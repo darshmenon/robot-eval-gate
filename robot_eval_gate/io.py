@@ -23,13 +23,27 @@ def _bool(v):
     return None
 
 
+def _seed(row):
+    if not isinstance(row, dict) or row.get('seed') in (None, ''):
+        raise ValueError('result row without a seed: %r' % (row,))
+    try:
+        f = float(row['seed'])
+        if f != int(f):
+            raise ValueError
+        return int(f)
+    except (ValueError, OverflowError):
+        raise ValueError('seed is not an integer: %r' % (row['seed'],)) from None
+
+
 def _trial(row):
+    if not isinstance(row, dict):
+        raise ValueError('result row is not an object: %r' % (row,))
     status = str(row.get('status', 'ok') or 'ok').strip().lower()
     inv = status in INVALID_WORDS or _bool(row.get('invalid', 0)) == 1
     succ = _bool(row.get('success', ''))
     if succ is None:
         inv = True
-    return dict(seed=int(row['seed']), success=succ if succ is not None else 0, invalid=inv)
+    return dict(seed=_seed(row), success=succ if succ is not None else 0, invalid=inv)
 
 
 def load(path):
@@ -40,6 +54,8 @@ def load(path):
             data = data['results']
         if isinstance(data, dict):
             data = [dict(seed=k, success=v) for k, v in data.items()]
+        if not isinstance(data, list):
+            raise ValueError('JSON results must be a list, {"results": [...]} or {"<seed>": 0/1}')
         return [_trial(r) for r in data]
     with open(path, newline='', encoding='utf-8') as f:
         return [_trial(r) for r in csv.DictReader(f)]

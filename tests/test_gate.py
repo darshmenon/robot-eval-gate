@@ -215,3 +215,104 @@ def test_cli_junit(tmp_path):
     assert main(['check', rule, res, '--junit', str(out)]) == 1
     root = ET.parse(out).getroot()
     assert root.get('failures') == '1' and root.find('testcase/failure') is not None
+
+
+# ---- edge cases ----
+
+def test_zero_trials_is_invalid_not_fail():
+    r = evaluate(RULE, [])
+    assert r['verdict'] == 'INVALID' and 'no valid trials' in r['reasons']
+    r = evaluate(RULE, T([1] * 5, invalid=set(range(5))))          # all invalid
+    assert r['verdict'] == 'INVALID'
+    assert evaluate(RULE, T([1] * 30), [])['paired']['n'] == 0     # empty baseline: no crash
+
+
+def test_all_pass_and_all_fail():
+    r = evaluate(RULE, T([1] * 30))
+    assert r['verdict'] == 'PASS' and r['rate'] == 1.0 and r['wilson'][1] == 1.0
+    r = evaluate(RULE, T([0] * 30))
+    assert r['verdict'] == 'FAIL' and r['rate'] == 0.0 and r['wilson'][0] == 0.0
+
+
+def test_threshold_exactly_at_boundary():
+    lo, _ = wilson(18, 20)
+    assert evaluate(dict(RULE, min_wilson_lower=lo), T([1] * 18 + [0] * 2))['verdict'] == 'PASS'   # lower == floor passes
+    assert evaluate(dict(RULE, min_wilson_lower=lo + 1e-9), T([1] * 18 + [0] * 2))['verdict'] == 'INCONCLUSIVE'
+    # exactly min_valid trials is enough, one fewer is not
+    assert evaluate(dict(RULE, min_valid=20), T([1] * 20))['verdict'] == 'PASS'
+    assert evaluate(dict(RULE, min_valid=20), T([1] * 19))['verdict'] == 'INCONCLUSIVE'
+    # invalid fraction exactly at the cap is allowed, just above is not
+    assert evaluate(RULE, T([1] * 50, invalid=set(range(5))))['verdict'] == 'PASS'
+    assert evaluate(RULE, T([1] * 50, invalid=set(range(6))))['verdict'] == 'INVALID'
+    # paired: p exactly at alpha fails (p <= alpha)
+    base, cand = T([1] * 30), T([1] * 30)
+    for i in range(5):
+        cand[i]['success'] = 0                                      # 5 vs 0: p = 1/32
+    rule = dict(RULE, min_wilson_lower=0.1, baseline=dict(min_paired=20, alpha=1 / 32))
+    assert evaluate(rule, cand, base)['verdict'] == 'FAIL'
+    rule['baseline']['alpha'] = 1 / 32 - 1e-6
+    assert evaluate(rule, cand, base)['verdict'] != 'FAIL'
+
+
+def test_load_missing_fields(tmp_path):
+    p = tmp_path / 'a.csv'
+    p.write_text('seed\n1\n2\n')                                     # no success column: all invalid
+    assert all(t['invalid'] for t in load(str(p)))
+    p.write_text('success\n1\n')
+    with pytest.raises(ValueError, match='seed'):
+        load(str(p))
+    j = tmp_path / 'a.json'
+    j.write_text('[{"success": 1}]')
+    with pytest.raises(ValueError, match='seed'):
+        load(str(j))
+    j.write_text('[{"seed": 3}]')                                    # missing success: invalid, not fail
+    assert load(str(j))[0]['invalid']
+    p.write_text('seed,success\n8000.0,1\n')
+    assert load(str(p))[0]['seed'] == 8000
+    p.write_text('seed,success\nabc,1\n')
+    with pytest.raises(ValueError, match='integer'):
+        load(str(p))
+    for bad in ('null', '"s"', '[1, 2]'):
+        j.write_text(bad)
+        with pytest.raises(ValueError):
+            load(str(j))
+    p.write_text('')
+    assert load(str(p)) == []
+
+
+def test_cli_malformed_inputs_exit_invalid_not_traceback(tmp_path, capsys):
+    rule, res = _cli_setup(tmp_path, [1] * 50)
+    main(['lock', rule])
+    bad = tmp_path / 'bad.json'
+    bad.write_text('{not json')
+    assert main(['check', rule, str(bad)]) == 3
+    assert 'INVALID' in capsys.readouterr().err
+    assert main(['check', rule, str(tmp_path / 'nope.csv')]) == 3
+    empty = tmp_path / 'e.csv'
+    empty.write_text('seed,success\n')
+    assert main(['check', rule, str(empty)]) == 3                    # zero trials
+    # rule missing required keys
+    r2 = tmp_path / 'r2.json'
+    r2.write_text('{"rule_id": "x"}')
+    main(['lock', str(r2)])
+    assert main(['check', str(r2), res]) == 3
+
+
+def test_junit_escaping_and_control_chars():
+    import xml.etree.ElementTree as ET
+    from robot_eval_gate.cli import to_junit
+    rep = dict(verdict='FAIL', rule_id='a<b>&"c\' \x01 é\n', reasons=['x < y & "z"', 'bell\x07 vt\x0b'])
+    root = ET.fromstring(to_junit(rep))
+    assert root.find('testcase').get('name').startswith('a<b>&"c\'')
+    assert '<' in root.find('testcase/system-out').text
+    assert ET.fromstring(to_junit(dict(verdict='PASS', rule_id=7, reasons=[]))).find('testcase').get('name') == '7'
+    assert ET.fromstring(to_junit(dict(verdict='PASS', rule_id=None, reasons=[]))).find('testcase').get('name') == 'gate'
+    assert ET.fromstring(to_junit(dict(verdict='INVALID', rule_id='r', reasons=[]))).get('errors') == '1'
+    assert ET.fromstring(to_junit(dict(verdict='INCONCLUSIVE', rule_id='r', reasons=[]))).find('testcase/skipped') is not None
+
+
+def test_markdown_summary_escapes_pipes_and_newlines_in_rule_id():
+    from robot_eval_gate.cli import to_markdown
+    rep = dict(verdict='PASS', rule_id='a|b\nc', candidate=dict(valid=1, invalid=0, k=1), reasons=[])
+    row = to_markdown(rep).splitlines()[4]
+    assert row == '| a\\|b c | 1 | 0 | 1 |'
